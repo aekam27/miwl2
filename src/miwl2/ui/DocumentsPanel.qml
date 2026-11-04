@@ -17,6 +17,7 @@ Item {
     signal draftEdited(string text)
     signal quoteRequested(string citation)
     signal copyDraftRequested
+    signal exportDraftRequested
     onDraftTextChanged: if (researchDraft.text !== draftText)
         researchDraft.text = draftText
     function insertQuotationText(text) {
@@ -369,11 +370,26 @@ Item {
                             Layout.fillWidth: true
                         }
                         DocumentAction {
+                            objectName: "researchExportDraft"
+                            text: "Export…"
+                            Accessible.name: "Export research draft as Markdown"
+                            enabled: researchDraft.text.trim().length > 0 && !panel.externalBusy && !panel.busy && panel.workspaceBridge && !panel.workspaceBridge.draftExportPending
+                            onClicked: panel.exportDraftRequested()
+                        }
+                        DocumentAction {
                             objectName: "researchCopyDraft"
                             text: "Copy"
                             enabled: researchDraft.text.trim().length > 0
                             onClicked: panel.copyDraftRequested()
                         }
+                    }
+                    Label {
+                        visible: panel.workspaceBridge && panel.workspaceBridge.draftExportStatus.length > 0
+                        text: panel.workspaceBridge ? panel.workspaceBridge.draftExportStatus : ""
+                        color: panel.workspaceBridge && panel.workspaceBridge.draftExportFailed ? "#a03535" : "#666b63"
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
                     }
                     Label {
                         text: "Keep the evidence in view. Insert a passage at the cursor, then write around it."

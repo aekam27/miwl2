@@ -445,6 +445,133 @@ def test_desktop_navigation_typing_draft_copy_and_session_search(
     assert item(ui, "resultEditor").property("text") == "x"
 
 
+@pytest.mark.parametrize("research", [False, True], ids=["editable-draft", "research-draft"])
+def test_export_flushes_pending_edits_and_uses_captured_draft_after_session_changes(
+    tmp_path: Path, app: QGuiApplication, bridge: WorkspaceBridge, ui: QQuickWindow, research: bool
+) -> None:
+    bridge.renameSession("Fictional Cedar review")
+    text = "# Fictional review\n\n> Exact passage.  \nSource: Cedar.md · lines 2–3\n"
+    text += "Imported snapshot SHA-256: " + "b" * 64 + "\n\n"
+    ui.setProperty("activeView", 5 if research else 1)
+    editor = item(ui, "researchDraftEditor" if research else "resultEditor")
+    editor.setProperty("text", text)
+    click(app, ui, "researchExportDraft" if research else "exportResultButton")
+    assert bridge.resultText == text
+    assert bridge.draftExportPending
+    assert bridge.draftExportTitle == "Fictional Cedar review"
+    assert bridge.draftExportDestination.fileName() == "Fictional Cedar review.md"
+    # Platform modal UI normally prevents these changes. A delayed accept must
+    # still export the captured saved snapshot, never another session's draft.
+    first_session = bridge.currentSessionId
+    bridge.updateResult("A later edit")
+    bridge.newSession()
+    bridge.updateResult("Another session's draft")
+    target = tmp_path / "Chosen.md"
+    dialog = ui.findChild(QObject, "draftExportDialog")
+    assert dialog is not None
+    dialog.setProperty("selectedFile", QUrl.fromLocalFile(str(target)))
+    assert QMetaObject.invokeMethod(dialog, "accepted")
+    assert QMetaObject.invokeMethod(dialog, "close")
+    assert target.read_bytes() == (TEST_LABEL + "\n\n" + text).encode("utf-8")
+    assert bridge.resultText == "Another session's draft"
+    assert bridge.service.store.session(first_session)["result"] == "A later edit"
+    assert not bridge.draftExportPending and not bridge.draftExportFailed
+    assert "Chosen.md" in bridge.draftExportStatus
+
+
+def test_export_cancel_rejection_and_retry_preserve_draft_and_existing_file(
+    tmp_path: Path, app: QGuiApplication, bridge: WorkspaceBridge, ui: QQuickWindow
+) -> None:
+    bridge.updateResult("Fictional draft")
+    ui.setProperty("activeView", 1)
+    click(app, ui, "exportResultButton")
+    dialog = ui.findChild(QObject, "draftExportDialog")
+    assert dialog is not None
+    assert QMetaObject.invokeMethod(dialog, "rejected")
+    assert QMetaObject.invokeMethod(dialog, "close")
+    assert not bridge.draftExportPending
+    target = tmp_path / "Previous.md"
+    target.write_text("Previous export")
+    assert not bridge.saveDraftExport(QUrl.fromLocalFile(str(target)))
+    assert target.read_text() == "Previous export"
+    assert bridge.prepareDraftExport()
+    assert not bridge.saveDraftExport(QUrl("https://example.invalid/draft.md"))
+    assert bridge.draftExportFailed
+    assert "Your draft is unchanged" in bridge.draftExportStatus
+    assert bridge.prepareDraftExport()
+    assert bridge.saveDraftExport(QUrl.fromLocalFile(str(target)))
+    assert target.read_text() == TEST_LABEL + "\n\nFictional draft"
+    assert bridge.resultText == "Fictional draft"
+    assert bridge.messages == []
+
+
+def test_export_save_failure_does_not_open_chooser_or_export_stale_draft(
+    app: QGuiApplication, bridge: WorkspaceBridge, ui: QQuickWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge.updateResult("Fictional saved draft")
+    ui.setProperty("activeView", 1)
+    draft = item(ui, "resultEditor")
+    draft.setProperty("text", "Fictional pending edit")
+
+    def reject_save(session_id: str, text: str) -> None:
+        raise sqlite3.OperationalError("Fictional storage rejection")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge.service, "update_result", reject_save)
+        click(app, ui, "exportResultButton")
+        assert bridge.editorSaveFailed
+        assert not bridge.draftExportPending
+        assert not bridge.prepareDraftExport()
+        assert draft.property("text") == "Fictional pending edit"
+        dialog = ui.findChild(QObject, "draftExportDialog")
+        assert dialog is not None and not dialog.property("visible")
+    click(app, ui, "exportResultButton")
+    assert bridge.resultText == "Fictional pending edit"
+    assert bridge.draftExportPending
+    assert QMetaObject.invokeMethod(dialog, "rejected")
+    assert QMetaObject.invokeMethod(dialog, "close")
+
+
+def test_export_attribution_read_failure_is_visible_and_retryable(
+    bridge: WorkspaceBridge, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bridge.updateResult("Fictional saved draft")
+
+    def reject_read(session_id: str) -> None:
+        raise sqlite3.OperationalError("Fictional attribution read failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge.service.store, "last_completed_job", reject_read)
+        assert not bridge.prepareDraftExport()
+        assert bridge.draftExportFailed
+        assert "Export could not be prepared" in bridge.draftExportStatus
+        assert not bridge.draftExportPending
+        assert bridge.resultText == "Fictional saved draft"
+    assert bridge.prepareDraftExport()
+    assert not bridge.draftExportFailed
+    bridge.cancelDraftExport()
+
+
+def test_export_uses_producing_job_label_and_never_duplicates_it(
+    tmp_path: Path, app: QGuiApplication, bridge: WorkspaceBridge
+) -> None:
+    bridge.updateSource("Fictional notes")
+    bridge.service.start(bridge.currentSessionId, Operation.SUMMARIZE)
+    settle(app, bridge)
+    bridge.updateResult("  Fictional revised draft.\n\n")
+    bridge.configureProvider("ollama", "http://127.0.0.1:11434", "gemma3:4b")
+    assert not bridge.providerIsTest
+    assert bridge.prepareDraftExport()
+    target = tmp_path / "Fictional.md"
+    assert bridge.saveDraftExport(QUrl.fromLocalFile(str(target)))
+    expected = TEST_LABEL + "\n\n  Fictional revised draft.\n\n"
+    assert target.read_text() == expected
+    bridge.updateResult(expected)
+    assert bridge.prepareDraftExport()
+    assert bridge.saveDraftExport(QUrl.fromLocalFile(str(target)))
+    assert target.read_text() == expected
+
+
 def test_pending_source_edits_survive_stream_refreshes(
     app: QGuiApplication, bridge: WorkspaceBridge, ui: QQuickWindow
 ) -> None:

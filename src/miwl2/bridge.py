@@ -4,13 +4,15 @@ import json
 import sqlite3
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 from miwl2.configuration import ProviderConfiguration
 from miwl2.domain import JobState, Operation
+from miwl2.draft_export import DraftExport, write_markdown
 from miwl2.providers import TEST_LABEL
 from miwl2.service import WorkspaceService
 from miwl2.storage import StorageError
@@ -50,6 +52,9 @@ class WorkspaceBridge(QObject):
         self._notice = service.store.configuration_warning
         self._simulate_failure = False
         self._provider_error = ""
+        self._draft_export: DraftExport | None = None
+        self._export_status = ""
+        self._export_failed = False
         self.voice_busy: Callable[[], bool] = lambda: False
         self.documents_busy: Callable[[], bool] = lambda: False
         self._cloud_authorized = False
@@ -435,6 +440,80 @@ class WorkspaceBridge(QObject):
         self._notice = "Copied with the test-provider label" if is_test else "Draft copied"
         self.contextChanged.emit()
         QTimer.singleShot(3500, self._clear_notice)
+
+    @Property(bool, notify=contextChanged)
+    def draftExportPending(self) -> bool:
+        return self._draft_export is not None
+
+    @Property(str, notify=contextChanged)
+    def draftExportTitle(self) -> str:
+        return self._draft_export.title if self._draft_export else "Draft"
+
+    @Property(QUrl, notify=contextChanged)
+    def draftExportDestination(self) -> QUrl:
+        filename = self._draft_export.filename if self._draft_export else "Miwl draft.md"
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        return QUrl.fromLocalFile(str(Path(folder) / filename))
+
+    @Property(str, notify=contextChanged)
+    def draftExportStatus(self) -> str:
+        return self._export_status
+
+    @Property(bool, notify=contextChanged)
+    def draftExportFailed(self) -> bool:
+        return self._export_failed
+
+    @Slot(result=bool)
+    def prepareDraftExport(self) -> bool:
+        # The UI flushes both editors first. Refuse a stale saved copy if that failed.
+        if self.editorSaveFailed or self.service.persistence_error or self.busy:
+            return False
+        text = str(self._session.get("result", ""))
+        if self._draft_export is not None or not text.strip():
+            return False
+        try:
+            producing_job = self.service.store.last_completed_job(self._current_id)
+        except sqlite3.Error as exception:
+            self._export_status = (
+                f"Export could not be prepared: {exception}. Your draft is unchanged. Try again."
+            )
+            self._export_failed = True
+            self.contextChanged.emit()
+            return False
+        is_test = producing_job is None or bool(producing_job["provider_is_test"])
+        if is_test and not text.lstrip().startswith(TEST_LABEL):
+            text = f"{TEST_LABEL}\n\n{text}"
+        self._draft_export = DraftExport(str(self._session["title"]), text)
+        self._export_status = ""
+        self._export_failed = False
+        self.contextChanged.emit()
+        return True
+
+    @Slot()
+    def cancelDraftExport(self) -> None:
+        if self._draft_export is None:
+            return
+        self._draft_export = None
+        self._export_status = "Export cancelled. Your draft is unchanged."
+        self._export_failed = False
+        self.contextChanged.emit()
+
+    @Slot(QUrl, result=bool)
+    def saveDraftExport(self, destination: QUrl) -> bool:
+        snapshot, self._draft_export = self._draft_export, None
+        if snapshot is None:
+            return False
+        try:
+            name = write_markdown(destination, snapshot.text)
+        except (OSError, ValueError) as exception:
+            self._export_status = f"Export failed: {exception}. Your draft is unchanged. Try again."
+            self._export_failed = True
+            self.contextChanged.emit()
+            return False
+        self._export_status = f"Exported {name}. Your saved draft stays in Miwl."
+        self._export_failed = False
+        self.contextChanged.emit()
+        return True
 
     @Slot()
     def _clear_notice(self) -> None:

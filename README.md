@@ -15,7 +15,7 @@ optional models retain their own licenses and terms.
 
 | Capability | Current behavior | Verification limits |
 | --- | --- | --- |
-| Writing | Saved sessions, source notes, streaming chat/refinement, summaries, paraphrases, article tasks and editable drafts | Local Ollama/Gemma exercised with fictional notes; outputs need review |
+| Writing | Saved sessions, source notes, streaming chat/refinement, summaries, paraphrases, article tasks, editable drafts and explicit Markdown export | Local Ollama/Gemma exercised with fictional notes; outputs need review |
 | Composer | One input surface, multiline growth, bounded scrolling, raised Send/Write, focus/disabled states and cancellable Stop | Native Cocoa Qt synthetic fixtures at normal and compact sizes |
 | Documents | Explicit UTF-8 text/Markdown import; selected-source FTS5/BM25 search; optional local selection of exact quotations; source-and-draft workspace with verified quotation insertion | Exact quote checks do not establish relevance, recall, completeness or semantic search quality |
 | Voice | Optional local WAV transcription, explicit Mac recording, transcript review and requested system speech playback | Synthetic audio and UI tests; no claim of real microphone reliability or multilingual accuracy |
@@ -51,6 +51,14 @@ snapshot; **Writing provider → Back up writing** creates an explicit copy.
 Five plaintext writing backups are retained beside the workspace. Documents
 and galleries remain separate. Older chat exchanges are omitted when needed
 to fit the request budget, with a visible notice.
+
+**Export…** in Editable draft or the Documents draft pane saves a portable UTF-8
+Markdown file through the system save chooser. It preserves the draft's text,
+whitespace and quotation provenance. The exported snapshot is captured after
+pending edits save and when the chooser opens; later edits or session changes
+do not change that snapshot. Cancellation or a failed file write leaves the
+saved draft and any existing destination intact. Fixture attribution follows
+the producing job, as with Copy draft. See [draft export](docs/DRAFT_EXPORT.md).
 
 The editable installation is intentional: optional runtime tools resolve from
 the checkout's `.runtime` directory. A source-backed Mac launcher is available:
@@ -126,8 +134,8 @@ is no live cloud model discovery, price estimate or cloud accuracy claim.
 .venv/bin/mypy
 ```
 
-The source-and-draft checkpoint has **181 passing tests**, Ruff check/format and strict
-mypy across 21 source modules. Tests use temporary workspaces and synthetic
+The draft-export checkpoint has **192 passing tests**, Ruff check/format and strict
+mypy across 22 source modules. Tests use temporary workspaces and synthetic
 loopback servers; environments that prohibit localhost socket binds must allow
 those fixture servers. Tests do not require microphones, cameras, actual API
 keys, paid calls or model weights. See [verification scope](docs/VERIFICATION.md).

@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
+import QtQuick.Dialogs
 
 ApplicationWindow {
     id: window
@@ -52,6 +53,11 @@ ApplicationWindow {
         if (!quotation) return;
         researchPanel.insertQuotationText(quotation);
         flushEditors();
+    }
+    function exportDraft() {
+        if (!flushEditors() || !bridge.prepareDraftExport()) return;
+        draftExportDialog.selectedFile = bridge.draftExportDestination;
+        draftExportDialog.open();
     }
     function chooseSession(id) {
         if (!flushEditors()) return;
@@ -127,6 +133,17 @@ ApplicationWindow {
     }
     onClosing: function(close) {
         close.accepted = flushEditors();
+    }
+    FileDialog {
+        id: draftExportDialog
+        objectName: "draftExportDialog"
+        title: "Export “" + bridge.draftExportTitle + "” as Markdown"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Markdown files (*.md *.markdown)"]
+        defaultSuffix: "md"
+        // Keep the platform's overwrite confirmation enabled.
+        onAccepted: bridge.saveDraftExport(selectedFile)
+        onRejected: bridge.cancelDraftExport()
     }
     Shortcut {
         sequences: ["Ctrl+N", "Meta+N"]
@@ -769,6 +786,7 @@ ApplicationWindow {
                 onDraftEdited: function(text) { resultEditor.text = text; }
                 onQuoteRequested: function(citation) { window.insertResearchQuotation(citation); }
                 onCopyDraftRequested: { if (window.flushEditors()) bridge.copyResult(); }
+                onExportDraftRequested: window.exportDraft()
                 externalBusy: bridge.busy || window.voiceBusy
             }
             GalleryPanel {
@@ -967,6 +985,14 @@ ApplicationWindow {
                                     }
                                 }
                                 Action {
+                                    objectName: "exportResultButton"
+                                    text: "Export…"
+                                    glyph: "document"
+                                    Accessible.name: "Export draft as Markdown"
+                                    enabled: resultEditor.text.trim().length > 0 && !bridge.busy && !bridge.draftExportPending
+                                    onClicked: window.exportDraft()
+                                }
+                                Action {
                                     objectName: "copyResultButton"
                                     text: "Copy draft"
                                     glyph: "copy"
@@ -976,6 +1002,14 @@ ApplicationWindow {
                                         bridge.copyResult();
                                     }
                                 }
+                            }
+                            Caption {
+                                objectName: "draftExportStatus"
+                                visible: bridge.draftExportStatus.length > 0
+                                text: bridge.draftExportStatus
+                                color: bridge.draftExportFailed ? "#a03535" : window.muted
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
                             }
                             Hairline {
                                 Layout.fillWidth: true
@@ -991,7 +1025,7 @@ ApplicationWindow {
                                     id: resultEditor
                                     objectName: "resultEditor"
                                     Accessible.name: "Draft"
-                                    placeholderText: "Your completed response will appear here.\n\nYou can edit it, then copy it when you’re ready."
+                                    placeholderText: "Your completed response will appear here.\n\nEdit it, then copy or export it when you’re ready."
                                     readOnly: bridge.busy
                                     leftPadding: 16
                                     rightPadding: 18
