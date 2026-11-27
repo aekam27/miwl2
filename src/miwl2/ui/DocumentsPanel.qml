@@ -229,11 +229,23 @@ Item {
                             anchors.top: parent.top
                             anchors.margins: 16
                             spacing: 10
-                            Label {
-                                text: "Find source evidence"
-                                font.pixelSize: 18
-                                font.weight: Font.DemiBold
-                                color: "#242723"
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: "Find source evidence"
+                                    font.pixelSize: 18
+                                    font.weight: Font.DemiBold
+                                    color: "#242723"
+                                    wrapMode: Text.Wrap
+                                }
+                                CheckBox {
+                                    id: matchAny
+                                    objectName: "documentsMatchAny"
+                                    text: "Match any keyword"
+                                    activeFocusOnTab: true
+                                    enabled: panel.documentsBridge && !panel.busy && !panel.externalBusy
+                                }
                             }
                             MiwlField {
                                 id: question
@@ -244,7 +256,7 @@ Item {
                                 maximumLength: 500
                                 placeholderText: "For example: how many respondents reported saving time?"
                                 enabled: !panel.busy && !panel.externalBusy
-                                onAccepted: panel.documentsBridge.search(text)
+                                onAccepted: panel.documentsBridge.search(text, matchAny.checked)
                             }
                             Flow {
                                 Layout.fillWidth: true
@@ -254,7 +266,7 @@ Item {
                                     text: "Search selected sources"
                                     primary: true
                                     enabled: panel.documentsBridge && !panel.busy && !panel.externalBusy && question.text.trim().length > 0
-                                    onClicked: panel.documentsBridge.search(question.text)
+                                    onClicked: panel.documentsBridge.search(question.text, matchAny.checked)
                                 }
                                 DocumentAction {
                                     objectName: "documentsQuote"
@@ -312,13 +324,13 @@ Item {
                                 anchors.margins: 16
                                 spacing: 8
                                 DocumentAction {
-                                    objectName: "documentCitation" + modelData.id
+                                    objectName: "documentCitation" + modelData.resultKey
                                     text: modelData.name + " · lines " + modelData.lineStart + "–" + modelData.lineEnd
                                     enabled: !panel.busy
                                     onClicked: panel.documentsBridge.openCitation(modelData.citation)
                                 }
                                 MiwlArea {
-                                    objectName: "documentPassage" + modelData.id
+                                    objectName: "documentPassage" + modelData.resultKey
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: Math.min(implicitHeight, 160)
                                     readOnly: true
@@ -330,7 +342,7 @@ Item {
                                     font.pixelSize: 13
                                 }
                                 DocumentAction {
-                                    objectName: "insertQuotation" + modelData.id
+                                    objectName: "insertQuotation" + modelData.resultKey
                                     text: "Insert quotation in draft"
                                     primary: true
                                     enabled: !panel.busy && !panel.externalBusy

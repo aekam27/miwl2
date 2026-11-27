@@ -49,21 +49,24 @@ class EvidenceChunk:
 
     def display(self, quote: str | None = None) -> dict[str, Any]:
         text = self.text if quote is None else quote
-        local_start = self.text.find(text)
-        start = self.start + max(0, local_start)
-        line_start = self.line_start + self.text.count("\n", 0, max(0, local_start))
+        local_start = 0 if quote is None else self.text.index(text)
+        start = self.start + local_start
+        end = start + len(text)
+        line_start = self.line_start + self.text.count("\n", 0, local_start)
+        result_key = str(self.identifier) if quote is None else f"{self.identifier}#{start}-{end}"
         return {
             "id": self.identifier,
+            "resultKey": result_key,
             "documentId": self.document_id,
             "name": self.name,
             "sourcePath": self.source_path,
             "sha256": self.source_sha256,
             "start": start,
-            "end": start + len(text),
+            "end": end,
             "lineStart": line_start,
             "lineEnd": line_start + text.count("\n", 0, max(0, len(text) - 1)),
             "text": text,
-            "citation": f"doc://chunk/{self.identifier}",
+            "citation": f"doc://chunk/{result_key}",
         }
 
 
@@ -293,7 +296,12 @@ class DocumentIndex:
         return self._chunk(row)
 
     def search(
-        self, query: str, document_ids: Sequence[str] | None = None, cancel: Event | None = None
+        self,
+        query: str,
+        document_ids: Sequence[str] | None = None,
+        cancel: Event | None = None,
+        *,
+        match_any: bool = False,
     ) -> list[EvidenceChunk]:
         query = check_query(query)
         words = list(
@@ -305,7 +313,8 @@ class DocumentIndex:
         )[:12]
         if not words or document_ids == () or document_ids == []:
             return []
-        expression = " AND ".join('"' + word + '"' for word in words)
+        operator = " OR " if match_any else " AND "
+        expression = operator.join('"' + word + '"' for word in words)
         if document_ids is not None and len(document_ids) > self.MAX_DOCUMENTS:
             raise DocumentError("Select at most 100 imported documents.")
         condition = (

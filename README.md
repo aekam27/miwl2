@@ -78,13 +78,19 @@ workspace at a time. Keep private workspaces outside version control.
 
 ### Research with local sources
 
-Open **Documents**, import selected text or Markdown files, and search for a
-passage. Wide windows show sources beside the current editable draft; compact
-windows switch between Sources and Draft without creating another draft.
+Open **Documents**, import text or Markdown files, and choose the sources to
+search. A passage normally needs to match every keyword. Choose **Match any
+keyword** to find passages containing at least one of your search terms.
+Press Return in the search field or choose **Search selected sources**.
+Wide windows show sources beside the current editable draft. In a compact
+window, use **Sources** and **Draft** to switch between the two views.
 **Insert quotation in draft** adds the passage at the insertion point with
 its source filename, line range and imported snapshot SHA-256. Existing text
 is retained, including selected text. The same session autosave and failure
 guards apply in both draft views.
+
+When the local model selects two quotations from one passage, each result
+opens and inserts the text at its own verified character range.
 
 Insertion uses the indexed snapshot and requires the result to still belong to
 a selected source. It does not call a model. The provenance is plain text, not

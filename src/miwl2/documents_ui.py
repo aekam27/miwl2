@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Event
@@ -70,6 +69,7 @@ class DocumentsBridge(QObject):
         self._phase = "idle"
         self._error = ""
         self._question = ""
+        self._match_any = False
         self._status = "Import selected text or Markdown files, then choose sources for search."
         self._model_provider: Provider | None = None
         self._completed.connect(self._finish)
@@ -199,7 +199,8 @@ class DocumentsBridge(QObject):
         self._submit("deleting", lambda cancel: self.index.delete(identifier))
 
     @Slot(str)
-    def search(self, question: str) -> None:
+    @Slot(str, bool)
+    def search(self, question: str, match_any: bool = False) -> None:
         if not self._ready():
             return
         try:
@@ -214,9 +215,13 @@ class DocumentsBridge(QObject):
             return
         self._clear_evidence()
         self._question = question
+        self._match_any = match_any
         selected = tuple(sorted(self._selected))
         self._status = "Searching the selected imported copies with local FTS5…"
-        self._submit("searching", lambda cancel: self.index.search(question, selected, cancel))
+        self._submit(
+            "searching",
+            lambda cancel: self.index.search(question, selected, cancel, match_any=match_any),
+        )
 
     @Slot()
     def chooseQuotations(self) -> None:
@@ -271,31 +276,37 @@ class DocumentsBridge(QObject):
 
         self._submit("quoting", choose)
 
+    def _verified_result(self, url: str) -> tuple[EvidenceChunk, dict[str, Any]]:
+        # A legacy whole-chunk link can resolve only when it identifies one current result.
+        matches = [
+            row
+            for row in self._results
+            if row["documentId"] in self._selected
+            and url in (row["citation"], f"doc://chunk/{row['id']}")
+        ]
+        if len(matches) != 1:
+            raise DocumentError("Choose a current quotation from the selected search results.")
+        row = matches[0]
+        chunk = self.index.chunk(row["id"])
+        start, end = row["start"] - chunk.start, row["end"] - chunk.start
+        if (
+            chunk.document_id != row["documentId"]
+            or chunk.source_sha256 != row["sha256"]
+            or not 0 <= start < end <= len(chunk.text)
+            or chunk.text[start:end] != row["text"]
+        ):
+            raise DocumentError(
+                "This source snapshot changed. Search again for a current citation."
+            )
+        return chunk, row
+
     @Slot(str)
     def openCitation(self, url: str) -> None:
-        match = re.fullmatch(r"doc://chunk/([0-9]{1,18})", url)
-        if match is None or self._busy:
-            return
-        identifier = int(match[1])
-        row = next(
-            (
-                result
-                for result in self._results
-                if result["id"] == identifier and result["documentId"] in self._selected
-            ),
-            None,
-        )
-        if row is None:
-            self._error = "This citation is no longer part of the selected evidence."
-            self.changed.emit()
+        if self._busy:
             return
         try:
-            current = self.index.chunk(identifier)
-            if current.source_sha256 != row["sha256"]:
-                raise DocumentError(
-                    "This imported source changed. Search again for a current citation."
-                )
-            self._citation = {**current.display(), "quotedText": row["text"]}
+            chunk, row = self._verified_result(url)
+            self._citation = {**row, "text": chunk.text, "quotedText": row["text"]}
             self.citationChanged.emit()
         except DocumentError as error:
             self._error = str(error)
@@ -306,28 +317,13 @@ class DocumentsBridge(QObject):
         """Return a verified plain-text quotation; never read or replace the draft."""
         if not self._ready():
             return ""
-        row = next(
-            (
-                result
-                for result in self._results
-                if result["citation"] == url and result["documentId"] in self._selected
-            ),
-            None,
-        )
         try:
-            if row is None:
-                raise DocumentError(
-                    "Search selected sources again before inserting this quotation."
-                )
-            current = self.index.chunk(row["id"])
-            if current.source_sha256 != row["sha256"] or row["text"] not in current.text:
-                raise DocumentError("This source snapshot changed. Search again before inserting.")
-            verified = current.display(row["text"])
-            name = current.name.replace("\n", " ").replace("\r", " ")
-            quotation = "\n".join("> " + line for line in row["text"].strip().splitlines())
+            chunk, row = self._verified_result(url)
+            name = chunk.name.replace("\n", " ").replace("\r", " ")
+            quotation = "".join("> " + line for line in row["text"].splitlines(keepends=True))
             attribution = (
-                f"Source: {name} · lines {verified['lineStart']}–{verified['lineEnd']}\n"
-                f"Imported snapshot SHA-256: {current.source_sha256}"
+                f"Source: {name} · lines {row['lineStart']}–{row['lineEnd']}\n"
+                f"Imported snapshot SHA-256: {chunk.source_sha256}"
             )
             self._status = f"Quotation inserted with source provenance from {name}."
             self.changed.emit()
@@ -385,15 +381,17 @@ class DocumentsBridge(QObject):
                 self._chunks = outcome["value"]
                 self._results = [chunk.display() for chunk in self._chunks]
                 self.resultsChanged.emit()
-                self._status = (
-                    f"{len(self._results)} matching passages. "
-                    "Click a citation to review its imported source."
-                    if self._results
-                    else (
-                        "I couldn't find matching evidence in the selected documents. "
-                        "Try specific terms or another source."
+                keywords = "at least one keyword" if self._match_any else "all keywords"
+                if self._results:
+                    count = len(self._results)
+                    noun = "passage" if count == 1 else "passages"
+                    self._status = f"Showing {count} {noun} matching {keywords}."
+                else:
+                    self._status = (
+                        f"I couldn't find a passage matching {keywords} in the selected sources."
                     )
-                )
+                    if not self._match_any:
+                        self._status += " Try Match any keyword to broaden the search."
             elif outcome["kind"] == "quoting":
                 self._results = outcome["value"]
                 self.resultsChanged.emit()

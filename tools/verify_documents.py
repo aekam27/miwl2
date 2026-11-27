@@ -111,7 +111,7 @@ def run() -> None:
             assert "21 of 28" in " ".join(row["text"] for row in quotes)
             elapsed = time.monotonic() - started
             capture("Miwl-2-documents-quotations-preview.png")
-            click(app, window, "documentCitation" + str(quotes[0]["id"]))
+            click(app, window, "documentCitation" + quotes[0]["resultKey"])
             assert item(window, "documentCitationText").property("text") == SOURCE
             capture("Miwl-2-documents-citation-preview.png")
             reader = window.findChild(QObject, "documentCitationDialog")

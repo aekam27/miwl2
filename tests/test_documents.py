@@ -43,7 +43,7 @@ def test_selected_keyword_search_citations_and_verbatim_unicode_offsets(tmp_path
     result = validate_quotations(response, chunks)[0]
     assert result["text"] == SOURCE[result["start"] : result["end"]]
     assert result["lineStart"] == result["lineEnd"] == 3
-    assert result["citation"] == f"doc://chunk/{chunk.identifier}"
+    assert result["citation"] == f"doc://chunk/{chunk.identifier}#{result['start']}-{result['end']}"
     assert index.search("Zephyr's launch budget?", (identifier,)) == []
     assert index.search('x" OR *', (identifier,)) == []
     assert index.search("Cedar", ()) == []
@@ -63,6 +63,24 @@ def test_chunk_spans_preserve_utf8_bom_crlf_and_original_lines(tmp_path: Path) -
         assert chunk.line_start == text.count("\n", 0, chunk.start) + 1
         assert chunk.line_end == text.count("\n", 0, chunk.end - 1) + 1
     assert source.read_bytes() == text.encode("utf-8")
+
+
+def test_any_keyword_finds_partial_matches_only_in_selected_snapshots(tmp_path: Path) -> None:
+    index, _, cedar = imported(tmp_path)
+    harbor = tmp_path / "harbor.md"
+    harbor.write_text("The harbor trial recorded rainfall.")
+    other = index.import_file(harbor)
+    decoy = tmp_path / "decoy.txt"
+    decoy.write_text("Respondents measured rainfall.")
+    excluded = index.import_file(decoy)
+
+    words = "respondents rainfall"
+    assert index.search(words, (cedar, other)) == []
+    hits = index.search(words, (cedar, other), match_any=True)
+    assert {hit.document_id for hit in hits} == {cedar, other}
+    assert all(hit.document_id != excluded for hit in hits)
+    assert index.search(words, (), match_any=True) == []
+    assert index.search("the AND or", (cedar, other), match_any=True) == []
 
 
 def test_reimport_replaces_old_search_rows_and_invalidates_old_citations(tmp_path: Path) -> None:

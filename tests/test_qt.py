@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import time
@@ -10,7 +11,7 @@ from threading import Event
 from typing import cast
 
 import pytest
-from PySide6.QtCore import QMetaObject, QObject, QPointF, Qt, QUrl
+from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
@@ -149,6 +150,44 @@ def click(app: QGuiApplication, window: QQuickWindow, name: str) -> None:
         window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point.toPoint()
     )
     app.processEvents()
+
+
+def click_visible(window: QQuickWindow, name: str) -> None:
+    """Click the rendered control only if its center is inside every clipping ancestor."""
+    QTest.qWait(30)
+    target = item(window, name)
+    assert target.isVisible() and target.isEnabled(), name
+    point = target.mapToScene(target.boundingRect().center())
+    assert window.contentItem().boundingRect().contains(point), (name, point)
+    parent = target.parentItem()
+    while parent is not None:
+        if parent.clip():
+            assert parent.boundingRect().contains(parent.mapFromScene(point)), (name, point)
+        parent = parent.parentItem()
+    QTest.mouseClick(
+        window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point.toPoint()
+    )
+
+
+def wheel_down_sources(window: QQuickWindow) -> None:
+    viewport = item(window, "researchSourceViewport")
+    flickable = viewport.property("contentItem")
+    # Wait for the new result cards to extend the scrollable area.
+    deadline = time.monotonic() + 3
+    while flickable.property("contentHeight") <= flickable.height() and time.monotonic() < deadline:
+        QTest.qWait(20)
+    assert flickable.property("contentHeight") > flickable.height()
+    position = viewport.mapToScene(QPointF(8, viewport.height() / 2))
+    for _ in range(8):
+        if flickable.property("atYEnd"):
+            break
+        QTest.wheelEvent(window, position, QPoint(0, -360))
+        QTest.qWait(50)
+    # A press during kinetic scrolling stops the flick instead of activating the button.
+    deadline = time.monotonic() + 3
+    while flickable.property("moving") and time.monotonic() < deadline:
+        QTest.qWait(20)
+    assert not flickable.property("moving") and flickable.property("atYEnd")
 
 
 def test_voice_transcript_review_sends_only_after_explicit_action_and_session_switch_clears_it(
@@ -1393,6 +1432,110 @@ def test_research_quote_uses_snapshot_and_rejects_replaced_or_unselected_evidenc
     assert context.quotationForDraft("doc://chunk/9999999") == ""
     context.selectDocument(row["documentId"], False)
     assert context.quotationForDraft(row["citation"]) == ""
+
+
+def test_same_chunk_quotations_open_and_insert_their_own_exact_ranges(
+    app: QGuiApplication, bridge: WorkspaceBridge, ui: QQuickWindow, tmp_path: Path
+) -> None:
+    source = tmp_path / "harbor.md"
+    first = "  First reading: clear."
+    second = "  Second reading: café.  \n    Rain followed.  "
+    snapshot = f"Harbor log 🌧\n{first}\n{second}\n"
+    source.write_bytes(snapshot.encode("utf-8"))
+    context = documents_context(bridge)
+    context.importFile(QUrl.fromLocalFile(str(source)))
+    settle_documents(app, context)
+    context.search("harbor")
+    settle_documents(app, context)
+    whole = context.results[0]["citation"]
+
+    class TwoQuotes(DocumentProviderFixture):
+        def stream(self, request: ProviderRequest, cancel: Event) -> Iterator[str]:
+            chunk = json.loads(request.source)["evidence"][0]
+            yield json.dumps(
+                {"claims": [{"citation": chunk["citation"], "quote": q} for q in (first, second)]}
+            )
+
+    bridge.service.provider = TwoQuotes()
+    bridge.contextChanged.emit()
+    context.chooseQuotations()
+    settle_documents(app, context)
+    rows = context.results
+    assert len({row["citation"] for row in rows}) == 2
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    source.write_text("A newer version still on disk.")
+    click_visible(ui, "documentsTab")
+    for row, quote, lines in zip(rows, (first, second), ("2–2", "3–4"), strict=True):
+        assert snapshot[row["start"] : row["end"]] == quote
+        context.openCitation(row["citation"])
+        assert context.citation["quotedText"] == quote
+        assert context.citation["text"] == snapshot
+        QTest.keyClick(ui, Qt.Key.Key_Escape)
+        QTest.qWait(150)
+        assert (context.citation["lineStart"], context.citation["lineEnd"]) == (
+            row["lineStart"],
+            row["lineEnd"],
+        )
+        expected = "> " + quote.replace("\n", "\n> ")
+        assert context.quotationForDraft(row["citation"]) == (
+            f"\n\n{expected}\n\nSource: harbor.md · lines {lines}\n"
+            f"Imported snapshot SHA-256: {digest}\n\n"
+        )
+    assert context.quotationForDraft(whole) == ""
+    wheel_down_sources(ui)
+    click_visible(ui, "insertQuotation" + rows[1]["resultKey"])
+    assert first not in bridge.resultText
+    assert ">   Second reading: café.  \n>     Rain followed.  " in bridge.resultText
+    assert (
+        f"Source: harbor.md · lines 3–4\nImported snapshot SHA-256: {digest}" in bridge.resultText
+    )
+    context.selectDocument(rows[0]["documentId"], False)
+    assert context.quotationForDraft(rows[1]["citation"]) == ""
+
+
+@pytest.mark.parametrize("width,height", [(1380, 900), (960, 640)])
+def test_selected_source_lookup_with_keyboard_and_mouse(
+    app: QGuiApplication,
+    bridge: WorkspaceBridge,
+    ui: QQuickWindow,
+    tmp_path: Path,
+    width: int,
+    height: int,
+) -> None:
+    context = documents_context(bridge)
+    for name, body in (
+        ("A.md", "Indigo paint dried at noon."),
+        ("B.md", "Copper railings cooled overnight."),
+        ("C.md", "The unselected control contains both indigo and copper."),
+    ):
+        path = tmp_path / name
+        path.write_text(body)
+        context.importFile(QUrl.fromLocalFile(str(path)))
+        settle_documents(app, context)
+    ui.resize(width, height)
+    click_visible(ui, "documentsTab")
+    click_visible(ui, "documentSelected" + context.documents[2]["id"])
+    click_visible(ui, "documentLibraryToggle")
+    click_visible(ui, "documentsQuestion")
+    for char in "indigo copper":
+        QTest.keyClick(ui, ord(char))
+    QTest.keyClick(ui, Qt.Key.Key_Return)
+    settle_documents(app, context)
+    assert context.question == "indigo copper" and context.results == []
+    click_visible(ui, "documentsMatchAny")
+    click_visible(ui, "documentsQuestion")
+    QTest.keyClick(ui, Qt.Key.Key_Return)
+    settle_documents(app, context)
+    assert {row["name"] for row in context.results} == {"A.md", "B.md"}
+    row = context.results[-1]
+    wheel_down_sources(ui)
+    click_visible(ui, "insertQuotation" + row["resultKey"])
+    expected = (
+        f"\n\n> {row['text']}\n\nSource: {row['name']} · lines 1–1\n"
+        f"Imported snapshot SHA-256: {row['sha256']}\n\n"
+    )
+    assert item(ui, "researchDraftEditor").isVisible()
+    assert bridge.service.store.session(bridge.currentSessionId)["result"] == expected
 
 
 def test_research_compact_switching_shares_one_draft_and_keeps_insertion(
