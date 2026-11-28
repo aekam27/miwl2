@@ -12,7 +12,7 @@ from typing import cast
 
 import pytest
 from PySide6.QtCore import QMetaObject, QObject, QPoint, QPointF, Qt, QUrl
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QInputMethodEvent
 from PySide6.QtQml import QQmlApplicationEngine, QQmlEngine, QQmlExpression
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -1536,6 +1536,37 @@ def test_selected_source_lookup_with_keyboard_and_mouse(
     )
     assert item(ui, "researchDraftEditor").isVisible()
     assert bridge.service.store.session(bridge.currentSessionId)["result"] == expected
+
+
+def test_documents_punjabi_input_finds_original_selected_spelling(
+    app: QGuiApplication, bridge: WorkspaceBridge, ui: QQuickWindow, tmp_path: Path
+) -> None:
+    context = documents_context(bridge)
+    original = "Fictional card 🌱\n    ਖ\u0a3cਬਰ  \n"
+    for name, body in (("A.md", original), ("B.md", "ਖਬਰ"), ("C.md", "\u0a59ਬਰ")):
+        source = tmp_path / name
+        source.write_bytes(body.encode())
+        context.importFile(QUrl.fromLocalFile(str(source)))
+        settle_documents(app, context)
+
+    click_visible(ui, "documentsTab")
+    click_visible(ui, "documentSelected" + context.documents[2]["id"])
+    click_visible(ui, "documentLibraryToggle")
+    click_visible(ui, "documentsQuestion")
+    # Non-Latin keyboard input reaches the same focused text field via an input method.
+    event = QInputMethodEvent()
+    event.setCommitString("\u0a59ਬਰ")
+    assert item(ui, "documentsQuestion").property("focus")
+    QGuiApplication.sendEvent(ui, event)
+    QTest.keyClick(ui, Qt.Key.Key_Return)
+    settle_documents(app, context)
+
+    assert context.question == "\u0a59ਬਰ"
+    assert [row["name"] for row in context.results] == ["A.md"]
+    row = context.results[0]
+    assert row["text"] == original[row["start"] : row["end"]]
+    assert row["sha256"] == hashlib.sha256(original.encode()).hexdigest()
+    assert item(ui, "documentCitation" + row["resultKey"]).property("text") == "A.md · lines 1–2"
 
 
 def test_research_compact_switching_shares_one_draft_and_keeps_insertion(

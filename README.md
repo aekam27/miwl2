@@ -82,6 +82,11 @@ Open **Documents**, import text or Markdown files, and choose the sources to
 search. A passage normally needs to match every keyword. Choose **Match any
 keyword** to find passages containing at least one of your search terms.
 Press Return in the search field or choose **Search selected sources**.
+
+Punjabi search keeps spelling marks significant. `ਪਤਾ` and `ਪੱਤਾ` find different
+words. Either Unicode spelling of `ਖ਼ਬਰ` or `ਖ਼ਬਰ` finds both dotted forms, while
+`ਖਬਰ` finds the undotted form. Quotations keep the characters in the imported file.
+
 Wide windows show sources beside the current editable draft. In a compact
 window, use **Sources** and **Draft** to switch between the two views.
 **Insert quotation in draft** adds the passage at the insertion point with

@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+import unicodedata
 import uuid
 from bisect import bisect_right
 from collections.abc import Iterator, Sequence
@@ -22,6 +23,11 @@ from miwl2.domain import Operation, ProviderRequest
 
 class DocumentError(ValueError):
     pass
+
+
+def _search_text(text: str) -> str:
+    """Normalize the FTS input only. Citation offsets always refer to the raw chunk."""
+    return unicodedata.normalize("NFC", text)
 
 
 STOP_WORDS = frozenset(
@@ -148,6 +154,7 @@ def validate_quotations(response: str, chunks: Sequence[EvidenceChunk]) -> list[
 
 
 class DocumentIndex:
+    SCHEMA_VERSION = 1
     MAX_FILE_BYTES = 1_000_000
     MAX_DOCUMENTS = 100
     MAX_TOTAL_BYTES = 10_000_000
@@ -155,35 +162,67 @@ class DocumentIndex:
     def __init__(self, path: Path) -> None:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.exists():
+        try:
             descriptor = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
             os.close(descriptor)
         os.chmod(path, 0o600)
         with self.connection() as connection:
-            connection.executescript("""
-                CREATE TABLE IF NOT EXISTS documents(
-                    id TEXT PRIMARY KEY,path TEXT UNIQUE,name TEXT,sha256 TEXT,size INTEGER);
-                CREATE TABLE IF NOT EXISTS chunks(
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    document_id TEXT REFERENCES documents(id) ON DELETE CASCADE,
-                    start INTEGER,end INTEGER,line_start INTEGER,line_end INTEGER,text TEXT);
-                CREATE VIRTUAL TABLE IF NOT EXISTS chunk_search USING fts5(
-                    text,content='chunks',content_rowid='id',tokenize='porter unicode61');
-                CREATE TRIGGER IF NOT EXISTS chunk_insert AFTER INSERT ON chunks BEGIN
-                    INSERT INTO chunk_search(rowid,text) VALUES(new.id,new.text); END;
-                CREATE TRIGGER IF NOT EXISTS chunk_delete AFTER DELETE ON chunks BEGIN
-                    INSERT INTO chunk_search(chunk_search,rowid,text)
-                    VALUES('delete',old.id,old.text); END;
-            """)
-            # FTS5 secure-delete is available in the prepared SQLite runtime (3.42+).
-            connection.execute(
-                "INSERT INTO chunk_search(chunk_search,rank) VALUES('secure-delete',1)"
-            )
+            connection.execute("BEGIN IMMEDIATE")
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version == self.SCHEMA_VERSION:
+                return
+            if version != 0:
+                raise DocumentError(f"Open document index version {version} with a newer Miwl.")
+            self._build_search_index(connection)
+            connection.execute(f"PRAGMA user_version={self.SCHEMA_VERSION}")
+
+    @staticmethod
+    def _build_search_index(connection: sqlite3.Connection) -> None:
+        # Each DDL statement stays in the caller's transaction, including the FTS rebuild.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS documents(
+                id TEXT PRIMARY KEY,path TEXT UNIQUE,name TEXT,sha256 TEXT,size INTEGER)
+        """)
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS chunks(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                document_id TEXT REFERENCES documents(id) ON DELETE CASCADE,
+                start INTEGER,end INTEGER,line_start INTEGER,line_end INTEGER,text TEXT)
+        """)
+        connection.execute("DROP TRIGGER IF EXISTS chunk_insert")
+        connection.execute("DROP TRIGGER IF EXISTS chunk_delete")
+        connection.execute("DROP TABLE IF EXISTS chunk_search")
+        connection.execute("""
+            CREATE VIEW chunk_search_content AS SELECT id, miwl_nfc(text) AS text FROM chunks
+        """)
+        connection.execute("""
+            CREATE VIRTUAL TABLE chunk_search USING fts5(
+                text, content='chunk_search_content', content_rowid='id',
+                tokenize="porter unicode61 categories 'L* N* Co M*'")
+        """)
+        connection.execute("""
+            CREATE TRIGGER chunk_insert AFTER INSERT ON chunks BEGIN
+                INSERT INTO chunk_search(rowid,text) VALUES(new.id,miwl_nfc(new.text)); END
+        """)
+        connection.execute("""
+            CREATE TRIGGER chunk_delete AFTER DELETE ON chunks BEGIN
+                INSERT INTO chunk_search(chunk_search,rowid,text)
+                VALUES('delete',old.id,miwl_nfc(old.text)); END
+        """)
+        connection.execute("INSERT INTO chunk_search(chunk_search,rank) VALUES('secure-delete',1)")
+        connection.execute("INSERT INTO chunk_search(chunk_search) VALUES('rebuild')")
+        connection.execute(
+            "INSERT INTO chunk_search(chunk_search,rank) VALUES('integrity-check',1)"
+        )
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=3)
         connection.row_factory = sqlite3.Row
+        connection.create_function("miwl_nfc", 1, _search_text, deterministic=True)
         connection.execute("PRAGMA foreign_keys=ON")
         connection.execute("PRAGMA secure_delete=ON")
         connection.execute("PRAGMA journal_mode=DELETE")
@@ -304,11 +343,14 @@ class DocumentIndex:
         match_any: bool = False,
     ) -> list[EvidenceChunk]:
         query = check_query(query)
+        # Keep dependent vowels and marks inside the word, just as the FTS tokenizer does.
+        terms = "".join(
+            char if char.isalnum() or unicodedata.category(char).startswith("M") else " "
+            for char in _search_text(query.casefold())
+        ).split()
         words = list(
             dict.fromkeys(
-                word
-                for word in re.findall(r"[^\W_]+", query.casefold(), re.UNICODE)
-                if word not in STOP_WORDS
+                word for word in terms if word not in STOP_WORDS and any(c.isalnum() for c in word)
             )
         )[:12]
         if not words or document_ids == () or document_ids == []:
