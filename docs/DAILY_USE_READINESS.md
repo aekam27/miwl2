@@ -1,5 +1,7 @@
 # Daily-use candidate — 0.1.1
 
+Historical October checkpoint. See the [0.2.0 Mac release](MAC_RELEASE.md) for the current build.
+
 This local Mac candidate adds a source-backed launcher and writing reliability
 safeguards. It is ready for owner evaluation on the prepared Mac; a standalone,
 Developer ID signed and notarized release remains a separate gate.
@@ -123,7 +125,7 @@ Reproduce checks with the prepared environment:
 .venv/bin/python tools/update_milestones.py
 ```
 
-Generated evidence stays ignored. Root `milestones.json` is the public-safe
+Generated evidence stays ignored. `evidence/daily-use-milestones.json` is the public-safe
 status summary, refreshed from local verification receipts.
 
 ## Release gates

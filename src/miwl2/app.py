@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+import tempfile
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
@@ -14,17 +15,19 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtQuickControls2 import QQuickStyle
 
+from miwl2 import __version__
 from miwl2.bridge import WorkspaceBridge
 from miwl2.camera_ui import CameraBridge, CameraImages
 from miwl2.cameras import CameraManager
 from miwl2.documents import DocumentIndex
 from miwl2.documents_ui import DocumentsBridge
 from miwl2.gallery import Gallery
+from miwl2.runtime_paths import bundle_contents, runtime_paths
 from miwl2.service import WorkspaceService
 from miwl2.storage import StorageError, Store
-from miwl2.vision import VisionPaths, VisionRuntime
+from miwl2.vision import VisionRuntime
 from miwl2.vision_ui import VisionBridge
-from miwl2.voice import VoiceEngine, VoicePaths, VoiceRuntime
+from miwl2.voice import VoiceEngine, VoiceRuntime
 from miwl2.voice_ui import VoiceBridge
 
 
@@ -34,13 +37,23 @@ def main(on_ready: Callable[[QQuickWindow], None] | None = None) -> int:
         "--data-dir", type=Path, help="Override the local session storage directory"
     )
     parser.add_argument("--documents", action="store_true", help="Start in the research workspace")
+    parser.add_argument(
+        "--self-test", action="store_true", help="Run offline checks in a temporary workspace"
+    )
+    parser.add_argument("--version", action="version", version=f"Miwl 2 {__version__}")
     arguments = parser.parse_args()
     application = QGuiApplication(sys.argv[:1])
     application.setOrganizationName("Aekam")
     application.setApplicationName("Miwl 2")
+    application.setApplicationVersion(__version__)
     application.setApplicationDisplayName("Miwl 2")
     application.setWindowIcon(QIcon(str(Path(__file__).parent / "assets" / "Miwl-2-app-icon.png")))
     QQuickStyle.setStyle("Basic")
+    if arguments.self_test:
+        if arguments.data_dir:
+            parser.error("--self-test always uses a temporary workspace")
+        with tempfile.TemporaryDirectory(prefix="miwl-check-") as directory:
+            return open_workspace(application, Path(directory), None, self_test=True)
     data_dir = arguments.data_dir or Path(
         QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
     )
@@ -67,6 +80,7 @@ def open_workspace(
     on_ready: Callable[[QQuickWindow], None] | None,
     *,
     documents: bool = False,
+    self_test: bool = False,
 ) -> int:
     with ExitStack() as cleanup:
         store = Store(data_dir / "workspace.sqlite3")
@@ -80,13 +94,12 @@ def open_workspace(
         cameras = CameraManager(store)
         camera_bridge = CameraBridge(cameras)
         cleanup.callback(camera_bridge.shutdown)
-        voice_bridge = VoiceBridge(
-            VoiceEngine(VoiceRuntime(VoicePaths.local(Path(__file__).resolve().parents[2]))), bridge
-        )
+        voice_paths, vision_paths = runtime_paths(bundle_contents())
+        voice_bridge = VoiceBridge(VoiceEngine(VoiceRuntime(voice_paths)), bridge)
         cleanup.callback(voice_bridge.shutdown)
         vision_bridge = VisionBridge(
             Gallery(data_dir / "gallery.sqlite3"),
-            VisionRuntime(VisionPaths.local(Path(__file__).resolve().parents[2])),
+            VisionRuntime(vision_paths),
             camera_bridge,
         )
         cleanup.callback(vision_bridge.shutdown)
@@ -99,6 +112,9 @@ def open_workspace(
         engine.rootContext().setContextProperty("voiceContext", voice_bridge)
         engine.rootContext().setContextProperty("visionContext", vision_bridge)
         engine.rootContext().setContextProperty("documentsContext", documents_bridge)
+        warnings: list[str] = []
+        if self_test:
+            engine.warnings.connect(lambda errors: warnings.extend(e.toString() for e in errors))
         if documents:
             engine.setInitialProperties({"activeView": 5})
         engine.load(QUrl.fromLocalFile(str(Path(__file__).parent / "ui" / "Main.qml")))
@@ -106,6 +122,12 @@ def open_workspace(
             return 1
         window = cast(QQuickWindow, engine.rootObjects()[0])
         window.setIcon(application.windowIcon())
+        if self_test:
+            from miwl2.checkup import schedule_check
+
+            schedule_check(
+                application, window, bridge, documents_bridge, voice_bridge, vision_bridge, warnings
+            )
         if on_ready is not None:
             on_ready(window)
         application.aboutToQuit.connect(service.cancel)

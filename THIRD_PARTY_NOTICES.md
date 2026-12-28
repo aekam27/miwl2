@@ -31,18 +31,20 @@ those wheels or creating a binary application.
 
 ## Qt/PySide distribution
 
-The app uses PySide6 and Qt Quick. PySide/Qt are **not MIT licensed**.
-The source-only, dynamically imported application can use the LGPL option for
-eligible Qt modules, subject to that license. This repository makes no claim
-that a future standalone bundle automatically satisfies it.
+The Mac application uses dynamically loaded Qt, PySide6 Essentials and
+Shiboken 6.11.2 under LGPLv3. The release includes the corresponding source
+archives in [Qt-and-PySide-6.11.2-sources.zip](https://github.com/aekam27/miwl2/releases/download/v0.2.0/Qt-and-PySide-6.11.2-sources.zip).
+The exact source URLs and hashes are in [the source manifest](native/qt-sources.json).
+The application includes GPLv3 and LGPLv3 texts and attribution records.
+For permitted library replacement and rebuild steps, see
+[the Mac guide](docs/MAC_RELEASE.md).
 
-Before distributing Qt/PySide binaries, preserve applicable copyright and
-third-party notices, supply the LGPL/GPL license texts as applicable, provide
-the required corresponding library source or valid source offer, and preserve
-the user's ability to modify, replace/relink and run the libraries. Static
-linking, restricted application stores, signing and installation restrictions
-need a separate review. Some Qt modules are GPL-only; adding them changes the
-licensing assessment. Project MIT licensing does not remove these obligations.
+The binary bundles CPython 3.13.9, OpenSSL 3.0.18, NumPy, certifi, cryptography,
+the PyInstaller 6.22.3 bootloader with its distribution exception, a custom
+OpenCV 4.14.0 build and the project-authored Swift helper. OpenCV is compiled
+from source without FFmpeg. The development wheel remains in the source test
+environment. Library licenses travel in Contents/Resources/Licenses.
+The certifi CA data originates from [certifi 2026.7.22](https://pypi.org/project/certifi/2026.7.22/).
 
 Official references:
 
@@ -50,11 +52,15 @@ Official references:
 - [Qt for Python licenses and bundled notices](https://doc.qt.io/qtforpython-6/licenses.html)
 - [Qt licensing](https://doc.qt.io/qt-6/licensing.html)
 
-## Optional tools and models
+## Speech, vision and optional providers
+
+The standalone download includes whisper.cpp, Whisper base, YuNet and SFace.
+Only the references, verification hashes and notices are tracked in Git.
+Ollama, Gemma and EmbeddingGemma are excluded.
 
 - **whisper.cpp**: ggml authors, MIT. The retained upstream license is
   [`third_party/whisper.cpp-LICENSE.txt`](third_party/whisper.cpp-LICENSE.txt).
-  Its downloaded source/binaries are excluded. OpenAI Whisper model weights
+  Its pinned CLI is built for the Mac download. OpenAI Whisper model weights
   have their own [upstream MIT license](https://github.com/openai/whisper/blob/main/LICENSE).
 - **YuNet**: Shiqi Yu and upstream contributors, MIT. Retained license:
   [`third_party/YuNet-LICENSE.txt`](third_party/YuNet-LICENSE.txt).

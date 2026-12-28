@@ -1728,3 +1728,13 @@ def test_dismissed_review_discards_late_results_and_keeps_search(
     settle_documents(app, context)
     assert item(ui, "reviewSummary").property("text") == "1 of 1 matched"
     click_visible(ui, "closeReview")
+
+
+def test_about_opens_with_local_licenses(
+    app: QGuiApplication, bridge: WorkspaceBridge, ui: QQuickWindow
+) -> None:
+    click_visible(ui, "aboutButton")
+    assert item(ui, "showLicenses").isVisible()
+    assert Path(bridge.noticesUrl.toLocalFile()).is_file()
+    click_visible(ui, "aboutClose")
+    assert not item(ui, "showLicenses").isVisible()

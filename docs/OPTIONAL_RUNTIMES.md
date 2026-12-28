@@ -1,5 +1,9 @@
 # Optional local runtimes
 
+The [standalone Mac build](MAC_RELEASE.md) already includes Whisper base,
+whisper.cpp, the recording helper, YuNet and SFace. The setup steps below
+apply to a development checkout. Ollama remains a separate writing provider.
+
 The fixture writing provider and default test suite work without models.
 This repository contains installer references, **not model weights or runtime
 binaries**. Review each upstream license/current terms before downloading;

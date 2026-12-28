@@ -10,6 +10,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, QStandardPaths, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
+from miwl2 import __version__
 from miwl2.configuration import ProviderConfiguration
 from miwl2.domain import JobState, Operation
 from miwl2.draft_export import DraftExport, write_markdown
@@ -23,7 +24,7 @@ SAMPLE_SOURCE = (
     "Summary and paraphrase use source notes; article writing uses a topic and optional notes. "
     "You can refine a draft, stop a response, and reopen a saved session. "
     "Local voice transcripts can be reviewed before sending; "
-    "camera recognition belongs to a later stage."
+    "the local gallery uses explicit consent for enrollment."
 )
 
 
@@ -93,6 +94,22 @@ class WorkspaceBridge(QObject):
         if result_changed:
             self.resultTextChanged.emit()
         self.contextChanged.emit()
+
+    @Property(str, constant=True)
+    def appVersion(self) -> str:
+        return __version__
+
+    @Property(QUrl, constant=True)
+    def noticesUrl(self) -> QUrl:
+        from miwl2.runtime_paths import bundle_contents
+
+        bundle = bundle_contents()
+        location = (
+            bundle / "Resources/Licenses"
+            if bundle
+            else Path(__file__).resolve().parents[2] / "THIRD_PARTY_NOTICES.md"
+        )
+        return QUrl.fromLocalFile(str(location))
 
     @Property(list, notify=sessionsChanged)
     def sessions(self) -> list[dict[str, Any]]:

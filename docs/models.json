@@ -1,5 +1,5 @@
 {
-  "weights_distributed": false,
+  "weights_distributed": {"git": false, "mac_app": ["Whisper base", "YuNet", "SFace"]},
   "automatic_downloads": false,
   "voice": {
     "runtime_source": "https://github.com/ggml-org/whisper.cpp",
@@ -11,7 +11,7 @@
     "model_sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
     "model_license": "MIT",
     "model_license_reference": "https://github.com/openai/whisper/blob/main/LICENSE",
-    "hash_enforcement": "Manual optional-setup verification; current voice loader checks availability."
+    "hash_enforcement": "The Mac packager verifies SHA-256. Source installs use manual verification."
   },
   "vision": {
     "source_repository": "https://github.com/opencv/opencv_zoo",

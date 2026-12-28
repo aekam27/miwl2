@@ -90,8 +90,10 @@ def run() -> None:
             "models_downloaded": False,
         },
     }
-    (root / "milestones.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
-    print(root / "milestones.json")
+    (root / "evidence/daily-use-milestones.json").write_text(
+        json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    )
+    print(root / "evidence/daily-use-milestones.json")
 
 
 if __name__ == "__main__":

@@ -6,10 +6,23 @@ iteration of his final-year college project. The original
 [Kivy application](https://github.com/aekam27/PythonDesktopApplicationUsing-KIVY)
 remains a separate repository.
 
-This is the current runnable source, including the integrated composer and
-Send/Write/Stop controls. It is an early Mac-focused project, not a signed or
-notarized desktop release. Project code is **MIT licensed**; dependencies and
-optional models retain their own licenses and terms.
+**[Download Miwl 2 for Mac](https://github.com/aekam27/miwl2/releases/download/v0.2.0/Miwl-2-0.2.0-macOS-arm64.dmg)** · [Checksums and release notes](https://github.com/aekam27/miwl2/releases/tag/v0.2.0) · [Install and verify](docs/MAC_RELEASE.md)
+
+**0.2.0 · Apple silicon · macOS 15 or later.** Drag Miwl 2 to Applications
+and eject the disk image. The app runs without a source checkout, Python
+installation or terminal. This community build is ad-hoc signed and has no
+Apple notarization ticket. macOS may block the download.
+
+Open **Documents** to search local notes, write beside your sources, check
+a quotation against the imported copy and export Markdown. In the fictional
+example below, the survey says 21 but the draft says 24.
+
+![Miwl highlights a discrepancy between a draft and its imported survey](docs/images/quotation-review.png)
+
+A new workspace opens in **Test mode · No AI**. Search, quotation review,
+export and local speech transcription work offline. For AI writing, configure
+a running local Ollama model or opt into the cloud provider. The app never
+downloads a writing model or silently switches providers.
 
 ## What works, and what has been verified
 
@@ -27,7 +40,7 @@ demonstrates workflows without a model, network requests or credentials.
 Embedding models are not included or installed; document retrieval uses keyword
 search. Real sensors and cloud services are never required for the test suite.
 
-## Install and run
+## Run from source
 
 The verified environment is Apple Silicon macOS, Python 3.13 and Qt 6.11.
 Python 3.12+ is required. Other operating systems are not verified; recording,
@@ -68,9 +81,9 @@ the checkout's `.runtime` directory. A source-backed Mac launcher is available:
 open '.build/Miwl 2.app'
 ```
 
-It uses the prepared checkout and environment. Standalone distribution and a
-non-editable runtime layout remain packaging work. See the
-[daily-use candidate and release gates](docs/DAILY_USE_READINESS.md).
+That optional development launcher depends on the prepared checkout. The
+[standalone build](docs/MAC_RELEASE.md) has a separate packaging process and
+bundles the required runtime files.
 
 With no `--data-dir`, Qt chooses the platform application-data directory
 (`~/Library/Application Support/Aekam/Miwl 2` on macOS). One process can open a
@@ -125,9 +138,9 @@ as `gemma3:4b` in the provider popup. Miwl accepts loopback Ollama endpoints and
 rejects model names marked as cloud. Writing is limited to one job, bounded
 input/output and a 4096-token context; large-document synthesis is future work.
 
-No runtime or model weights are distributed here. See
-[optional runtime setup](docs/OPTIONAL_RUNTIMES.md) for provenance, pinned hashes,
-voice/vision setup and terms. The supplied `start_local_runtime.sh` is for an
+The Git tree contains no weights. The Mac download includes Whisper base,
+YuNet and SFace with their local runtimes. See [runtime setup](docs/OPTIONAL_RUNTIMES.md)
+for provenance, pinned hashes and source-install instructions. The supplied `start_local_runtime.sh` is for an
 optional project-local `Ollama.app`; it is not an installer.
 
 ### Optional OpenAI cloud text
@@ -158,8 +171,8 @@ is no live cloud model discovery, price estimate or cloud accuracy claim.
 .venv/bin/mypy
 ```
 
-The quotation review checkpoint has **218 passing tests**. Ruff checks and
-formatting pass, as does strict mypy across 23 source modules. Tests use temporary workspaces and synthetic
+Version 0.2.0 has **222 passing tests**. Ruff checks and formatting pass,
+as does strict mypy across 25 source modules. Tests use temporary workspaces and synthetic
 loopback servers; environments that prohibit localhost socket binds must allow
 those fixture servers. Tests do not require microphones, cameras, actual API
 keys, paid calls or model weights. See [verification scope](docs/VERIFICATION.md).
@@ -188,5 +201,5 @@ uncertain results are expected. See [privacy and safety boundaries](docs/PRIVACY
 project branding assets to the extent of the project's rights. It does not
 relicense Qt/PySide, other dependencies, optional model weights or Apple system
 components. The repository contains no dependency binaries or model weights.
-Read [third-party notices](THIRD_PARTY_NOTICES.md) before distributing a bundled
-application; Qt LGPL obligations require additional packaging work.
+The Mac app uses Qt, PySide and Shiboken under LGPLv3. See [third-party
+notices](THIRD_PARTY_NOTICES.md) for library licenses and corresponding sources.

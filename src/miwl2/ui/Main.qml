@@ -544,6 +544,13 @@ ApplicationWindow {
                         text: "Saved on this Mac"
                         font.pixelSize: 11
                     }
+                    Item { Layout.fillWidth: true }
+                    Action {
+                        objectName: "aboutButton"
+                        text: "About"
+                        quiet: true
+                        onClicked: aboutDialog.open()
+                    }
                 }
             }
         }
@@ -1288,6 +1295,69 @@ ApplicationWindow {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+    Popup {
+        id: aboutDialog
+        objectName: "aboutMiwl"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 420
+        padding: 26
+        focus: true
+        modal: true
+        background: Panel { radius: 20 }
+        contentItem: ColumnLayout {
+            spacing: 15
+            RowLayout {
+                spacing: 14
+                Image {
+                    source: "../assets/Miwl-2-app-icon.png"
+                    sourceSize: Qt.size(128, 128)
+                    Layout.preferredWidth: 64
+                    Layout.preferredHeight: 64
+                }
+                ColumnLayout {
+                    Label {
+                        text: "Miwl 2"
+                        color: window.ink
+                        font.pixelSize: 24
+                        font.weight: Font.DemiBold
+                    }
+                    Caption { text: "Version " + bridge.appVersion + "  ·  Aekam Dhillon" }
+                }
+            }
+            Hairline { Layout.fillWidth: true }
+            Label {
+                text: "Your work saves on this Mac. AI writing is optional. Choose a provider above the editor to get started."
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                lineHeight: 1.25
+                color: window.ink
+            }
+            Label {
+                text: "Built with Qt, PySide and Shiboken under LGPLv3. Open the notices for library sources, licenses and rebuild instructions."
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                font.pixelSize: 13
+                lineHeight: 1.25
+                color: window.muted
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Action {
+                    objectName: "showLicenses"
+                    text: "Open notices"
+                    onClicked: Qt.openUrlExternally(bridge.noticesUrl)
+                }
+                Item { Layout.fillWidth: true }
+                Action {
+                    objectName: "aboutClose"
+                    text: "Done"
+                    primary: true
+                    onClicked: aboutDialog.close()
                 }
             }
         }

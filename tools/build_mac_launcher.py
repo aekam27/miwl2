@@ -55,7 +55,7 @@ def run() -> None:
                 "CFBundleName": "Miwl 2",
                 "CFBundleDisplayName": "Miwl 2",
                 "CFBundlePackageType": "APPL",
-                "CFBundleShortVersionString": "0.1.1",
+                "CFBundleShortVersionString": "0.2.0",
                 "CFBundleVersion": "2",
                 "CFBundleIconFile": "Miwl.icns",
                 "NSHighResolutionCapable": True,

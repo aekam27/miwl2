@@ -1,5 +1,34 @@
 # Verification scope
 
+## December 28, 2026 · Mac 0.2.0
+
+The release was built and exercised on one Apple silicon Mac with macOS 27.2.1.
+The minimum macOS 15 target comes from inspecting the arm64 deployment targets
+of the bundled libraries. No physical macOS 15 machine or Intel Mac was tested.
+
+- The suite passed 222 tests with an offscreen Qt backend. Ruff checked formatting
+  and lint, and strict mypy passed on 25 modules.
+- The packaged Cocoa app passed all eight checks in `--self-test` after it was
+  copied out of the DMG, the image ejected and development environment variables
+  removed. A LaunchServices start of the standalone app also passed.
+  The audit checked 148 native binaries, verified the nested ad-hoc signatures
+  and checked for broken links and libraries outside the bundle and system.
+- The source UI exercised a real local Gemma 3 4B model through Ollama with
+  fictional Cedar Library notes. Summarize, paraphrase, article, chat and
+  exact local quotation selection completed. The app includes neither provider
+  credentials nor the writing model.
+- The source QA scripts exercised the composer, provider controls, retry,
+  stop, backups, Markdown export, two confirmed document removals, synthetic
+  voice and vision. Native Command-Q and reopen passed for clean, dirty,
+  failed source, failed draft and repeated-quit cases.
+- There were no paid cloud requests, live personal camera feeds, real microphone
+  captures, real face enrollments or tests of output through physical speakers.
+  The desktop fixtures used disposable workspaces. Cloud protocol and camera
+  stream tests use mock or synthetic data. No Developer ID or notarization
+  check passed or is claimed.
+
+See the [Mac guide](MAC_RELEASE.md) to repeat the installed checks.
+
 ## October 9 writing reliability verification
 
 Chat and article requests now clear the composer only after the backend accepts

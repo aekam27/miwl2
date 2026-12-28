@@ -130,6 +130,9 @@ def run() -> None:
                 QMetaObject.invokeMethod(reader, "close")
                 QTest.qWait(180)
                 identifier = documents.documents[0]["id"]
+                # Search collapses the library to show the matching passages.
+                if not item(window, "documentDelete" + identifier).isVisible():
+                    click(app, window, "documentLibraryToggle")
                 click(app, window, "documentDelete" + identifier)
                 QTest.qWait(180)
                 dialog = window.findChild(QObject, "documentRemoveDialog")
