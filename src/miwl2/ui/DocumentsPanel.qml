@@ -18,8 +18,31 @@ Item {
     signal quoteRequested(string citation)
     signal copyDraftRequested
     signal exportDraftRequested
-    onDraftTextChanged: if (researchDraft.text !== draftText)
-        researchDraft.text = draftText
+    onDraftTextChanged: {
+        if (quoteReview.visible)
+            quoteReview.close();
+        if (researchDraft.text !== draftText)
+            researchDraft.text = draftText;
+    }
+    onVisibleChanged: if (!visible && quoteReview.visible) quoteReview.close()
+    Connections {
+        target: panel.workspaceBridge
+        function onCurrentSessionChanged() { quoteReview.close(); }
+    }
+    QuoteReview {
+        id: quoteReview
+        onLocate: function(start, end) {
+            researchDraft.forceActiveFocus();
+            researchDraft.select(end, start);
+            const viewport = draftScroll.contentItem;
+            const top = researchDraft.positionToRectangle(start).y - 24;
+            viewport.contentY = Math.max(0, Math.min(top, viewport.contentHeight - viewport.height));
+        }
+        onAboutToHide: {
+            if (panel.documentsBridge && panel.documentsBridge.phase === "reviewing")
+                panel.documentsBridge.stop();
+        }
+    }
     function insertQuotationText(text) {
         var position = Math.max(researchDraft.selectionStart, researchDraft.selectionEnd);
         researchDraft.insert(position, text);
@@ -36,6 +59,11 @@ Item {
         }
         function onDocumentsChanged() {
             panel.libraryExpanded = true;
+            quoteReview.close();
+        }
+        function onReviewReady(rows, error) {
+            if (quoteReview.visible)
+                quoteReview.present(rows, error);
         }
     }
     component DocumentAction: Button {
@@ -199,7 +227,7 @@ Item {
                                         onClicked: panel.documentsBridge.selectDocument(modelData.id, checked)
                                     }
                                     Label {
-                                        text: modelData.chunks + " passages"
+                                        text: modelData.chunks === 1 ? "1 passage" : modelData.chunks + " passages"
                                         font.pixelSize: 11
                                         color: "#666b63"
                                     }
@@ -382,6 +410,16 @@ Item {
                             Layout.fillWidth: true
                         }
                         DocumentAction {
+                            objectName: "reviewQuotes"
+                            text: "Check quotes"
+                            Accessible.name: "Check draft quotations against cited imports"
+                            enabled: researchDraft.text.trim().length > 0 && panel.documentsBridge && !panel.externalBusy && !panel.busy
+                            onClicked: {
+                                quoteReview.open();
+                                panel.documentsBridge.reviewDraft(researchDraft.text);
+                            }
+                        }
+                        DocumentAction {
                             objectName: "researchExportDraft"
                             text: "Export…"
                             Accessible.name: "Export research draft as Markdown"
@@ -404,13 +442,14 @@ Item {
                         font.pixelSize: 12
                     }
                     Label {
-                        text: "Keep the evidence in view. Insert a passage at the cursor, then write around it."
+                        text: "Insert a passage at the cursor. Use Check quotes to compare your draft with its imported sources."
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         color: "#666b63"
                         font.pixelSize: 12
                     }
                     ScrollView {
+                        id: draftScroll
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
@@ -435,7 +474,7 @@ Item {
                         font.pixelSize: 11
                     }
                     Label {
-                        text: "Inserted quotations keep the source name, lines and snapshot hash as text. They remain in your draft if the imported source is removed."
+                        text: "Removing an import leaves the quotation and its source details in your draft."
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         color: "#666b63"

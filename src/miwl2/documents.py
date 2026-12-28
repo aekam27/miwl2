@@ -25,6 +25,10 @@ class DocumentError(ValueError):
     pass
 
 
+def citation_name(name: str) -> str:
+    return name.replace("\n", " ").replace("\r", " ")
+
+
 def _search_text(text: str) -> str:
     """Normalize the FTS input only. Citation offsets always refer to the raw chunk."""
     return unicodedata.normalize("NFC", text)
@@ -333,6 +337,35 @@ class DocumentIndex:
                 "This source was removed from the index. Its citation is no longer available."
             )
         return self._chunk(row)
+
+    def cited_snapshots(
+        self, keys: set[tuple[str, str]], cancel: Event
+    ) -> Iterator[tuple[tuple[str, str], str]]:
+        """Read just the cited imports from a consistent view, never their original paths."""
+        with self.connection() as connection:
+            connection.execute("BEGIN")
+            for row in connection.execute("SELECT id,name,sha256 FROM documents"):
+                key = (citation_name(row["name"]), row["sha256"])
+                if key not in keys:
+                    continue
+                # Chunks overlap. Reassemble the raw text once before checking its digest.
+                pieces = []
+                offset = 0
+                for chunk in connection.execute(
+                    "SELECT start,text FROM chunks WHERE document_id=? ORDER BY start",
+                    (row["id"],),
+                ):
+                    if cancel.is_set():
+                        raise DocumentError("Quotation review stopped.")
+                    suffix = chunk["text"][offset - chunk["start"] :]
+                    pieces.append(suffix)
+                    offset += len(suffix)
+                text = "".join(pieces)
+                if hashlib.sha256(text.encode("utf-8")).hexdigest() == key[1]:
+                    keys.remove(key)
+                    yield key, text
+                    if not keys:
+                        return
 
     def search(
         self,

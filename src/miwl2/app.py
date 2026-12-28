@@ -33,6 +33,7 @@ def main(on_ready: Callable[[QQuickWindow], None] | None = None) -> int:
     parser.add_argument(
         "--data-dir", type=Path, help="Override the local session storage directory"
     )
+    parser.add_argument("--documents", action="store_true", help="Start in the research workspace")
     arguments = parser.parse_args()
     application = QGuiApplication(sys.argv[:1])
     application.setOrganizationName("Aekam")
@@ -52,7 +53,7 @@ def main(on_ready: Callable[[QQuickWindow], None] | None = None) -> int:
         )
         return 2
     try:
-        return open_workspace(application, data_dir, on_ready)
+        return open_workspace(application, data_dir, on_ready, documents=arguments.documents)
     except (OSError, sqlite3.Error, StorageError, ValueError) as exception:
         print(f"Miwl 2 could not open this workspace: {exception}", file=sys.stderr)
         return 1
@@ -64,6 +65,8 @@ def open_workspace(
     application: QGuiApplication,
     data_dir: Path,
     on_ready: Callable[[QQuickWindow], None] | None,
+    *,
+    documents: bool = False,
 ) -> int:
     with ExitStack() as cleanup:
         store = Store(data_dir / "workspace.sqlite3")
@@ -96,6 +99,8 @@ def open_workspace(
         engine.rootContext().setContextProperty("voiceContext", voice_bridge)
         engine.rootContext().setContextProperty("visionContext", vision_bridge)
         engine.rootContext().setContextProperty("documentsContext", documents_bridge)
+        if documents:
+            engine.setInitialProperties({"activeView": 5})
         engine.load(QUrl.fromLocalFile(str(Path(__file__).parent / "ui" / "Main.qml")))
         if not engine.rootObjects():
             return 1

@@ -1589,3 +1589,142 @@ def test_research_compact_switching_shares_one_draft_and_keeps_insertion(
     assert draft.property("text") == "A compact edit"
     QTest.qWait(400)
     assert bridge.resultText == "A compact edit"
+
+
+@pytest.mark.parametrize("width,height", [(1380, 900), (960, 640)])
+def test_quote_review_uses_live_draft_and_selects_the_correct_passage(
+    app: QGuiApplication,
+    bridge: WorkspaceBridge,
+    ui: QQuickWindow,
+    tmp_path: Path,
+    width: int,
+    height: int,
+) -> None:
+    ui.resize(width, height)
+    source = tmp_path / "Fictional herbarium.md"
+    source.write_bytes("🌱 ਪੱਤਾ\r\nRecorded 28 leaves in the garden.\r\n".encode())
+    context = documents_context(bridge)
+    context.importFile(QUrl.fromLocalFile(str(source)))
+    settle_documents(app, context)
+    context.search("garden")
+    settle_documents(app, context)
+    results = context.results
+    click(app, ui, "documentsTab")
+    click(app, ui, "insertQuotation" + results[0]["resultKey"])
+    draft = item(ui, "researchDraftEditor")
+    first = draft.property("text")
+    second = first.replace("28", "82", 1)
+    pending = "Notes 📝 and ਪੱਤੇ" + first + "Second reading" + second + "End."
+    draft.setProperty("text", pending)
+    click_visible(ui, "reviewQuotes")
+    settle_documents(app, context)
+    QTest.qWait(40)
+    assert item(ui, "reviewSummary").property("text") == "1 of 2 matched"
+    assert item(ui, "reviewList").property("currentIndex") == 1
+    assert "82 leaves" in item(ui, "reviewDraftPassage").property("text")
+    assert "28 leaves" in item(ui, "reviewSourcePassage").property("text")
+    assert item(ui, "reviewDraftPassageText").property("selectedText") == "82"
+    assert item(ui, "reviewSourcePassageText").property("selectedText") == "28"
+    click_visible(ui, "reviewRow0")
+    assert "28 leaves" in item(ui, "reviewDraftPassage").property("text")
+    click_visible(ui, "reviewRow1")
+    click_visible(ui, "locateQuote")
+    assert draft.property("selectedText") == second.strip("\n").split("\n\n")[0]
+    assert draft.property("text") == pending
+    assert context.results == results and context.question == "garden"
+    assert bridge.service.store.messages(bridge.currentSessionId) == []
+    QTest.qWait(380)
+    assert bridge.resultText == pending
+
+    # The citation remains reviewable after a session switch with no sources selected.
+    session = bridge.currentSessionId
+    context.selectDocument(results[0]["documentId"], False)
+    bridge.newSession()
+    bridge.selectSession(session)
+    click(app, ui, "reviewQuotes")
+    settle_documents(app, context)
+    assert item(ui, "reviewSummary").property("text") == "1 of 2 matched"
+    bridge.newSession()
+    QTest.qWait(50)
+    assert not item(ui, "reviewSummary").isVisible()
+    assert not item(ui, "reviewQuotes").isEnabled()
+
+
+def test_quote_review_empty_failed_and_removed_imports(
+    app: QGuiApplication,
+    bridge: WorkspaceBridge,
+    ui: QQuickWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = import_synthetic_document(app, bridge, tmp_path)
+    context.search("respondents")
+    settle_documents(app, context)
+    quote = context.quotationForDraft(context.results[0]["citation"])
+    click(app, ui, "documentsTab")
+    bridge.updateResult("Notes with no citations.")
+    click(app, ui, "reviewQuotes")
+    settle_documents(app, context)
+    assert item(ui, "reviewMessage").property("text") == "No Miwl quotations found"
+    assert not item(ui, "locateQuote").isVisible()
+    click_visible(ui, "closeReview")
+    bridge.updateResult(quote)
+
+    def broken(*args: object) -> None:
+        raise sqlite3.OperationalError("private file path")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(context.index, "cited_snapshots", broken)
+        click(app, ui, "reviewQuotes")
+        settle_documents(app, context)
+        message = item(ui, "reviewMessage").property("text")
+        assert "Could not check" in message and "private file path" not in message
+        assert not item(ui, "reviewSummary").isVisible()
+        click_visible(ui, "closeReview")
+    context.deleteDocument(context.documents[0]["id"])
+    settle_documents(app, context)
+    click(app, ui, "reviewQuotes")
+    settle_documents(app, context)
+    assert item(ui, "reviewSummary").property("text") == "0 of 1 matched"
+    assert "import the same version" in item(ui, "reviewGuidance").property("text")
+    assert not item(ui, "reviewSourcePassage").isVisible()
+    click_visible(ui, "closeReview")
+    assert bridge.resultText == quote
+
+
+def test_dismissed_review_discards_late_results_and_keeps_search(
+    app: QGuiApplication,
+    bridge: WorkspaceBridge,
+    ui: QQuickWindow,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = import_synthetic_document(app, bridge, tmp_path)
+    context.search("respondents")
+    settle_documents(app, context)
+    results = context.results
+    bridge.updateResult(context.quotationForDraft(results[0]["citation"]))
+    click(app, ui, "documentsTab")
+    finished: list[object] = []
+    context.reviewReady.connect(lambda rows, error: finished.append(rows))
+    started, release = Event(), Event()
+
+    def delayed(index: DocumentIndex, draft: str, cancel: Event) -> list[dict[str, str]]:
+        started.set()
+        release.wait(3)
+        return [{"status": "matched"}]
+
+    with monkeypatch.context() as delay:
+        delay.setattr("miwl2.documents_ui.review_draft", delayed)
+        click(app, ui, "reviewQuotes")
+        assert started.wait(1)
+        assert context.phase == "reviewing"
+        click_visible(ui, "closeReview")
+        release.set()
+        settle_documents(app, context)
+    assert finished == []
+    assert context.results == results
+    click(app, ui, "reviewQuotes")
+    settle_documents(app, context)
+    assert item(ui, "reviewSummary").property("text") == "1 of 1 matched"
+    click_visible(ui, "closeReview")

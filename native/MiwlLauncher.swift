@@ -5,6 +5,7 @@ struct Configuration: Decodable {
     let projectRoot: String
     let python: String
     let dataDirectory: String?
+    let openDocuments: Bool?
 }
 
 // A local source launcher, not a self-contained distributed Python application.
@@ -40,6 +41,9 @@ process.currentDirectoryURL = root
 process.arguments = ["-m", "miwl2"]
 if let directory = configuration.dataDirectory {
     process.arguments! += ["--data-dir", directory]
+}
+if configuration.openDocuments == true {
+    process.arguments! += ["--documents"]
 }
 var environment = ProcessInfo.processInfo.environment
 // The selected checkout must win over another editable installation.

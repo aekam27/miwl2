@@ -19,6 +19,7 @@ def run() -> None:
         "--data-dir", type=Path, help="Optional isolated workspace; otherwise normal app data"
     )
     parser.add_argument("--output", type=Path, default=root / ".build/Miwl 2.app")
+    parser.add_argument("--documents", action="store_true", help="Start in the research workspace")
     args = parser.parse_args()
     python = args.python.absolute()
     if not python.is_file():
@@ -38,6 +39,7 @@ def run() -> None:
             {
                 "projectRoot": str(root),
                 "python": str(python),
+                "openDocuments": args.documents,
                 "dataDirectory": str(args.data_dir.absolute()) if args.data_dir else None,
             },
             indent=2,

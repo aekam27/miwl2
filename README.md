@@ -17,7 +17,7 @@ optional models retain their own licenses and terms.
 | --- | --- | --- |
 | Writing | Saved sessions, source notes, streaming chat/refinement, summaries, paraphrases, article tasks, editable drafts and explicit Markdown export | Local Ollama/Gemma exercised with fictional notes; outputs need review |
 | Composer | One input surface, multiline growth, bounded scrolling, raised Send/Write, focus/disabled states and cancellable Stop | Native Cocoa Qt synthetic fixtures at normal and compact sizes |
-| Documents | Explicit UTF-8 text/Markdown import; selected-source FTS5/BM25 search; optional local selection of exact quotations; source-and-draft workspace with verified quotation insertion | Exact quote checks do not establish relevance, recall, completeness or semantic search quality |
+| Documents | Explicit UTF-8 text/Markdown import; selected-source FTS5/BM25 search; optional local selection of exact quotations; source-and-draft workspace with verified insertion and quotation review | Exact quote checks do not establish relevance, recall, completeness or semantic search quality |
 | Voice | Optional local WAV transcription, explicit Mac recording, transcript review and requested system speech playback | Synthetic audio and UI tests; no claim of real microphone reliability or multilingual accuracy |
 | Camera and gallery | Two independently configured MJPEG sources; optional consented local face matching; encrypted named gallery | Synthetic streams/model smoke tests and mock descriptors; no real-person accuracy or liveness validation |
 | OpenAI cloud | Optional text-only provider, user-owned macOS Keychain credential and consent for each request | Mock SSE tests only; no paid-call verification; no silent cloud fallback |
@@ -97,11 +97,24 @@ guards apply in both draft views.
 When the local model selects two quotations from one passage, each result
 opens and inserts the text at its own verified character range.
 
-Insertion uses the indexed snapshot and requires the result to still belong to
-a selected source. It does not call a model. The provenance is plain text, not
-a live link in the saved draft; lines describe the imported snapshot, which may
-differ from the current original file. Search remains keyword based. See the
-[research workspace verification](docs/RESEARCH_WORKSPACE.md).
+**Check quotes** compares the current draft with the cited imports on this Mac.
+It opens on the first quotation that needs attention. Compare the highlighted
+words, use **Show in draft** to select the passage, edit it and check again
+before exporting. This also works after reopening a session with no sources
+selected for search. Only insertion requires a selected search result.
+
+Try a fictional example in a **new** folder. One of its three quotations
+contains a changed survey number. These commands leave other workspaces alone.
+
+```sh
+.venv/bin/python tools/research_example.py .research-data
+.venv/bin/python -m miwl2 --data-dir .research-data --documents
+```
+
+The references are plain text. A match means the wording occurs on the cited
+lines of the imported copy. It cannot establish relevance, verify a claim or
+detect changes to the file on disk. See [quotation review](docs/RESEARCH_WORKSPACE.md)
+for the supported format, limits and Mac launcher instructions.
 
 ### Optional local Ollama
 
@@ -145,8 +158,8 @@ is no live cloud model discovery, price estimate or cloud accuracy claim.
 .venv/bin/mypy
 ```
 
-The draft-export checkpoint has **192 passing tests**, Ruff check/format and strict
-mypy across 22 source modules. Tests use temporary workspaces and synthetic
+The quotation review checkpoint has **218 passing tests**. Ruff checks and
+formatting pass, as does strict mypy across 23 source modules. Tests use temporary workspaces and synthetic
 loopback servers; environments that prohibit localhost socket binds must allow
 those fixture servers. Tests do not require microphones, cameras, actual API
 keys, paid calls or model weights. See [verification scope](docs/VERIFICATION.md).

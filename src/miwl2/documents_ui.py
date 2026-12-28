@@ -8,6 +8,7 @@ from typing import Any
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 
 from miwl2.bridge import WorkspaceBridge
+from miwl2.citation_review import quotation_block, review_draft
 from miwl2.documents import (
     DocumentError,
     DocumentIndex,
@@ -50,6 +51,7 @@ class DocumentsBridge(QObject):
     documentsChanged = Signal()
     resultsChanged = Signal()
     citationChanged = Signal()
+    reviewReady = Signal(list, str)
     _completed = Signal(object)
 
     def __init__(self, index: DocumentIndex, workspace: WorkspaceBridge) -> None:
@@ -70,7 +72,11 @@ class DocumentsBridge(QObject):
         self._error = ""
         self._question = ""
         self._match_any = False
-        self._status = "Import selected text or Markdown files, then choose sources for search."
+        self._status = (
+            "Select one or more sources above to search."
+            if self._documents
+            else "Import selected text or Markdown files, then choose sources for search."
+        )
         self._model_provider: Provider | None = None
         self._completed.connect(self._finish)
         workspace.documents_busy = lambda: self._busy
@@ -319,24 +325,31 @@ class DocumentsBridge(QObject):
             return ""
         try:
             chunk, row = self._verified_result(url)
-            name = chunk.name.replace("\n", " ").replace("\r", " ")
-            quotation = "".join("> " + line for line in row["text"].splitlines(keepends=True))
-            attribution = (
-                f"Source: {name} · lines {row['lineStart']}–{row['lineEnd']}\n"
-                f"Imported snapshot SHA-256: {chunk.source_sha256}"
-            )
-            self._status = f"Quotation inserted with source provenance from {name}."
+            self._status = f"Quotation inserted with source provenance from {chunk.name}."
             self.changed.emit()
-            return f"\n\n{quotation}\n\n{attribution}\n\n"
+            return quotation_block(
+                chunk.name, row["lineStart"], row["lineEnd"], chunk.source_sha256, row["text"]
+            )
         except DocumentError as error:
             self._error = str(error)
             self.changed.emit()
             return ""
 
+    @Slot(str)
+    def reviewDraft(self, text: str) -> None:
+        """Check the live editor, including pending edits, without modifying the session."""
+        if not self._ready():
+            self.reviewReady.emit([], self._error)
+            return
+        self._submit("reviewing", lambda cancel: review_draft(self.index, text, cancel))
+
     @Slot()
     def stop(self) -> None:
         self._token += 1
         self._cancel.set()
+        if self._phase == "reviewing":
+            # A dismissed review must not clear an unrelated search or citation.
+            return
         self._model_provider = None
         self._clear_evidence()
         self._status = "Document task stopped. Late output will be discarded."
@@ -363,7 +376,14 @@ class DocumentsBridge(QObject):
             self._selected.intersection_update(row["id"] for row in self._documents)
             self.documentsChanged.emit()
         if outcome["token"] == self._token:
-            if "error" in outcome:
+            if outcome["kind"] == "reviewing":
+                error = (
+                    "Could not check the local source index. Close this window and try again."
+                    if "error" in outcome
+                    else ""
+                )
+                self.reviewReady.emit(outcome.get("value", []), error)
+            elif "error" in outcome:
                 self._error = outcome["error"]
                 self._status = "No unverified model answer was added."
             elif outcome["kind"] == "importing":
